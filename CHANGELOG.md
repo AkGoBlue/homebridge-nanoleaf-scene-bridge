@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1
+
+### Fixed
+- **Switches showed "No Response" after Nanoleaf firmware 5.x** (e.g. NL73K1 with 5.2.57): the scene list and the
+  active scene now come wrapped in an object (`{"effectsList": […]}`, `{"select": "…"}`), which stopped the plugin with
+  `scenes.join is not a function`. Both the old and the new format are read now, and an unexpected answer is reported
+  clearly in the log.
+- A device that stays unreachable is reported again every hour instead of only once, so the problem stays visible in
+  the log.
+
 ## 1.0.0
 
 First stable release, tested with a Nanoleaf Outdoor String Lights (NL73K1) in Homebridge 2.4 and Homebridge UI 5.29.

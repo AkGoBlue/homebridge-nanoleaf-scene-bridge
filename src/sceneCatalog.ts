@@ -26,7 +26,8 @@ export class SceneCatalog {
   /** Stores the scene list of a device; writes the file only when something changed. */
   record(serialNo: string, name: string, model: string, scenes: string[]): void {
     const current = this.entries[serialNo];
-    if (current && current.name === name && current.model === model && current.scenes.join('\n') === scenes.join('\n')) {
+    if (current && current.name === name && current.model === model && Array.isArray(current.scenes) &&
+      current.scenes.join('\n') === scenes.join('\n')) {
       return;
     }
     this.entries[serialNo] = { name, model, scenes: [...scenes], updatedAt: new Date().toISOString() };

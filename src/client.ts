@@ -77,15 +77,22 @@ export class NanoleafClient {
   }
 
   async getInfo(): Promise<NanoleafInfo> {
-    return JSON.parse(await this.request('GET', '/')) as NanoleafInfo;
+    const info = JSON.parse(await this.request('GET', '/')) as NanoleafInfo;
+    if (info.effects) {
+      info.effects = {
+        effectsList: parseEffectsList(info.effects.effectsList),
+        select: parseSelectedEffect(info.effects.select),
+      };
+    }
+    return info;
   }
 
   async getEffectsList(): Promise<string[]> {
-    return JSON.parse(await this.request('GET', '/effects/effectsList')) as string[];
+    return parseEffectsList(JSON.parse(await this.request('GET', '/effects/effectsList')));
   }
 
   async getSelectedEffect(): Promise<string> {
-    return JSON.parse(await this.request('GET', '/effects/select')) as string;
+    return parseSelectedEffect(JSON.parse(await this.request('GET', '/effects/select')));
   }
 
   async selectEffect(name: string): Promise<void> {
@@ -145,6 +152,27 @@ export class NanoleafClient {
     }
     return res.text();
   }
+}
+
+/**
+ * Firmware 4.x answers a bare list (`["Forest", …]`), firmware 5.x wraps it (`{"effectsList": ["Forest", …]}`).
+ */
+export function parseEffectsList(value: unknown): string[] {
+  const list = isRecord(value) && 'effectsList' in value ? value.effectsList : value;
+  if (!Array.isArray(list)) {
+    throw new Error(`Unexpected scene list from the device: ${JSON.stringify(value)?.slice(0, 200)}`);
+  }
+  return list.filter((item): item is string => typeof item === 'string' && item.trim() !== '');
+}
+
+/** Firmware 4.x answers a bare name (`"Forest"`), firmware 5.x wraps it (`{"select": "Forest"}`). */
+export function parseSelectedEffect(value: unknown): string {
+  const selected = isRecord(value) && 'select' in value ? value.select : value;
+  return typeof selected === 'string' ? selected : '';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function parseEventMessage(message: string): { id: number; events: NanoleafEvent[] } | undefined {

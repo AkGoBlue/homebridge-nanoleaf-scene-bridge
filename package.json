@@ -1,7 +1,7 @@
 {
   "name": "homebridge-nanoleaf-scene-bridge",
   "displayName": "Nanoleaf Scene Bridge",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Exposes the scenes of Wi-Fi Nanoleaf devices to HomeKit as switches that track the active scene, ready to be used in Home app scenes.",
   "author": "palmaiz",
   "license": "MIT",

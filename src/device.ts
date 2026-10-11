@@ -44,6 +44,7 @@ const EVENT_RECONNECT_MS = 10_000;
 /** Reopen the event stream periodically so a silently dropped connection cannot linger. */
 const EVENT_STREAM_MAX_MS = 30 * 60_000;
 const DEFAULT_POLL_SECONDS = 15;
+const FAILURE_REMINDER_MS = 60 * 60_000;
 export const DEFAULT_NAME_PREFIX = 'Nanoleaf - ';
 const MIN_POLL_SECONDS = 5;
 
@@ -121,7 +122,8 @@ export class NanoleafDevice {
   }
 
   private async run(): Promise<void> {
-    let failures = 0;
+    let failingSince: number | undefined;
+    let lastWarning = 0;
     while (!this.stopped) {
       if (!this.client) {
         this.token ??= await this.obtainToken();
@@ -135,10 +137,10 @@ export class NanoleafDevice {
       try {
         const wasSynced = this.hasSynced;
         await this.refresh(this.client);
-        if (failures > 0 && wasSynced) {
+        if (failingSince !== undefined && wasSynced) {
           this.log('info', 'Reachable again.');
         }
-        failures = 0;
+        failingSince = undefined;
       } catch (err) {
         if (this.stopped) {
           return;
@@ -149,8 +151,16 @@ export class NanoleafDevice {
           continue;
         }
         this.setReachable(false);
-        this.log(failures === 0 ? 'warn' : 'debug', `Cannot reach the device: ${errorMessage(err)}`);
-        failures++;
+        // Warn on the first failure and then once an hour, so a lasting problem stays visible in the log.
+        const now = Date.now();
+        if (failingSince === undefined || now - lastWarning >= FAILURE_REMINDER_MS) {
+          const since = failingSince === undefined ? '' : ` (failing since ${new Date(failingSince).toLocaleString()})`;
+          this.log('warn', `Cannot reach the device${since}: ${errorMessage(err)}`);
+          lastWarning = now;
+        } else {
+          this.log('debug', `Cannot reach the device: ${errorMessage(err)}`);
+        }
+        failingSince ??= now;
       }
 
       await this.sleep(this.pollMs);

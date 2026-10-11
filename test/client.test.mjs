@@ -5,12 +5,14 @@ import { after, before, test } from 'node:test';
 import client from '../dist/client.js';
 import device from '../dist/device.js';
 
-const { NanoleafClient, NanoleafHttpError, requestToken } = client;
+const { NanoleafClient, NanoleafHttpError, parseEffectsList, parseSelectedEffect, requestToken } = client;
 const { toHomeKitName } = device;
 
 const TOKEN = 'testtoken';
 const requests = [];
 let pairingMode = false;
+/** Answer the effects endpoints like firmware 5.x (wrapped in an object). */
+let wrapped = false;
 let active = 0;
 let maxActive = 0;
 let server;
@@ -45,9 +47,10 @@ before(async () => {
           effects: { select: 'Forest', effectsList: ['Forest', 'Ocean'] },
         }));
       } else if (path === '/effects/effectsList') {
-        setTimeout(() => res.writeHead(200).end('["Forest","Ocean"]'), 20);
+        const list = ['Forest', 'Ocean'];
+        setTimeout(() => res.writeHead(200).end(JSON.stringify(wrapped ? { effectsList: list } : list)), 20);
       } else if (path === '/effects/select') {
-        setTimeout(() => res.writeHead(200).end('"Ocean"'), 20);
+        setTimeout(() => res.writeHead(200).end(JSON.stringify(wrapped ? { select: 'Ocean' } : 'Ocean')), 20);
       } else if ((path === '/effects' || path === '/state') && req.method === 'PUT') {
         res.writeHead(204).end();
       } else if (path.startsWith('/events')) {
@@ -98,6 +101,28 @@ test('requests to one device are sent one at a time and the effects endpoints ar
   assert.deepEqual(list, ['Forest', 'Ocean']);
   assert.equal(selected, 'Ocean');
   assert.equal(maxActive, 1);
+});
+
+test('the effects endpoints of firmware 5.x (wrapped answers) are read', async () => {
+  wrapped = true;
+  try {
+    const c = new NanoleafClient('127.0.0.1', port, TOKEN);
+    assert.deepEqual(await c.getEffectsList(), ['Forest', 'Ocean']);
+    assert.equal(await c.getSelectedEffect(), 'Ocean');
+  } finally {
+    wrapped = false;
+  }
+});
+
+test('scene list and selection parsing accepts both firmware formats', () => {
+  assert.deepEqual(parseEffectsList(['A', 'B']), ['A', 'B']);
+  assert.deepEqual(parseEffectsList({ effectsList: ['A', 'B'] }), ['A', 'B']);
+  assert.deepEqual(parseEffectsList({ effectsList: ['A', 7, '', null] }), ['A']);
+  assert.throws(() => parseEffectsList({ scenes: {} }), /Unexpected scene list/);
+  assert.equal(parseSelectedEffect('A'), 'A');
+  assert.equal(parseSelectedEffect({ select: 'A' }), 'A');
+  assert.equal(parseSelectedEffect({ select: 3 }), '');
+  assert.equal(parseSelectedEffect(null), '');
 });
 
 test('an invalid token is reported as HTTP 401', async () => {
