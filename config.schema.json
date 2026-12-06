@@ -92,6 +92,12 @@
           }
         ]
       },
+      "groupSuffix": {
+        "title": "Grouped accessory name: word after the device name",
+        "type": "string",
+        "default": "Scenes",
+        "description": "Grouped devices only. \"Scenes\" gives \"Balcony Lights Scenes\" with the switches \"Balcony Lights Scenes - Sky Dive\" and so on. Enter a single space for just the device name (an emptied field goes back to \"Scenes\"). Changing it renames the accessory and its switches; Home app scenes keep working."
+      },
       "offAction": {
         "title": "Turning off the active scene's switch",
         "type": "string",
@@ -120,7 +126,7 @@
       "namePrefix": {
         "title": "Name prefix",
         "type": "string",
-        "description": "Put in front of every scene name in HomeKit, e.g. \"Nanoleaf - Sky Dive\". Leave empty for the bare scene names. Grouped scenes are named after their device instead.",
+        "description": "Put in front of every scene name in HomeKit, e.g. \"Nanoleaf - Sky Dive\". Enter a single space for the bare scene names (an emptied field goes back to the default). Grouped scenes are named after their device instead.",
         "default": "Nanoleaf - "
       },
       "include": {
@@ -173,6 +179,7 @@
       ]
     },
     "grouping",
+    "groupSuffix",
     "offAction",
     "namePrefix",
     {

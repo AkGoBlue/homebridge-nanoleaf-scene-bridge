@@ -8,6 +8,11 @@
   scene exactly as before. Each device can override the setting (`devices[].grouping`).
 - **Device names** (`devices[].name`): the name a grouped device gets in HomeKit. Devices only report their factory
   name (e.g. *Nanoleaf OSL A1B*), not the name set in the Nanoleaf app. The configured name is also used in the log.
+- **Group name suffix** (`groupSuffix`): the word after the device name in a grouped accessory's name, default
+  *Scenes*. A single space gives just the device name (*Balcony Lights*, *Balcony Lights - Sky Dive*); the settings
+  page drops an emptied field. Changing it renames the accessory and its switches without replacing them.
+- The settings help for `namePrefix` says to enter a space for bare scene names, as an emptied field goes back to the
+  default.
 - Changing the grouping removes the switches of the previous layout; renames made in the Home app are kept until the
   plugin's own naming changes, as for scene accessories.
 
