@@ -70,14 +70,46 @@ npm install -g homebridge-nanoleaf-scene-bridge
 | Key | Description |
 | --- | --- |
 | `discovery` | Find Nanoleaf devices on the network automatically, default `true` |
-| `devices[].host` | Only for devices discovery cannot find: IP address or `.local` hostname |
+| `devices[].host` | IP address or `.local` hostname. Needed for devices discovery cannot find, and to give a device its own `name` or `grouping` |
 | `devices[].port` | API port, default `16021` |
 | `devices[].token` | Optional auth token. Leave empty to pair automatically; the token is saved to `nanoleaf-scene-bridge-tokens.json` in the Homebridge storage folder |
+| `devices[].name` | Name of the device when its scenes are grouped, e.g. `"Balcony Lights"`. Default: the name the device reports, which is its factory name (e.g. *Nanoleaf OSL A1B*), not the name set in the Nanoleaf app |
+| `devices[].grouping` | `none` or `device`: overrides `grouping` for this device |
+| `grouping` | How scenes appear in HomeKit: `none` gives one accessory per scene (default); `device` gives one accessory per device, named *&lt;device name&gt; Scenes*, with a switch per scene named *&lt;device name&gt; Scenes - &lt;scene&gt;*. See [Grouping](#grouping) |
 | `offAction` | Turning off the active scene's switch: `off` turns the lights off (default), `previous` switches back to the previous scene, `none` does nothing |
-| `namePrefix` | Text put in front of every scene name, default `"Nanoleaf - "` (e.g. *Nanoleaf - Sky Dive*). Empty for the bare scene names |
+| `namePrefix` | Text put in front of every scene name, default `"Nanoleaf - "` (e.g. *Nanoleaf - Sky Dive*). Empty for the bare scene names. Not used for grouped scenes |
 | `include` | Only expose these scenes (case-insensitive). Empty means all. Normally set with the ticks on the settings page |
 | `exclude` | Hide these scenes. Normally set with the ticks on the settings page |
 | `pollInterval` | Fallback polling interval in seconds, default `15`, minimum `5` |
+
+### Grouping
+
+With `"grouping": "device"` each Nanoleaf device becomes one accessory holding a switch for every scene, so several
+devices with many scenes stay tidy in the Home app (and well below the 150 accessories a Homebridge bridge can hold).
+
+```json
+{
+  "platform": "NanoleafSceneBridge",
+  "name": "Nanoleaf Scenes",
+  "discovery": false,
+  "grouping": "device",
+  "devices": [
+    { "host": "192.168.0.120", "name": "Balcony Lights" },
+    { "host": "192.168.0.121", "name": "Blocks", "grouping": "none" }
+  ]
+}
+```
+
+Here *Balcony Lights Scenes* appears as one tile with the switches *Balcony Lights Scenes - Sky Dive*,
+*Balcony Lights Scenes - Northern Lights* and so on, while the Blocks keep one accessory per scene. Each switch can still
+be added to Home app scenes on its own; the Home app can also show them as separate tiles (accessory settings →
+*Show as Separate Tiles*).
+
+- The device reports its factory name (e.g. *Nanoleaf OSL A1B*), not the name set in the Nanoleaf app, so set `name` to
+  get a friendly one.
+- Changing `grouping` replaces the device's switches with new ones: Home app scenes and automations that use them have
+  to be set up again.
+- One accessory can hold at most 98 scene switches; hide scenes you do not need if a device has more.
 
 ## Troubleshooting
 

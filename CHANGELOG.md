@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Grouping** (`grouping`): `device` shows all scenes of a device as switches of one accessory named after the device,
+  e.g. *Balcony Lights Scenes* with *Balcony Lights Scenes - Sky Dive* and so on. The default, `none`, keeps one accessory per
+  scene exactly as before. Each device can override the setting (`devices[].grouping`).
+- **Device names** (`devices[].name`): the name a grouped device gets in HomeKit. Devices only report their factory
+  name (e.g. *Nanoleaf OSL A1B*), not the name set in the Nanoleaf app. The configured name is also used in the log.
+- Changing the grouping removes the switches of the previous layout; renames made in the Home app are kept until the
+  plugin's own naming changes, as for scene accessories.
+
 ## 1.1.0
 
 ### Changed

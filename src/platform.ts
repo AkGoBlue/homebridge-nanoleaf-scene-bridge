@@ -13,7 +13,7 @@ import type {
 } from 'homebridge';
 
 import { DEFAULT_PORT } from './client';
-import { DeviceConfig, NanoleafDevice, OffAction, SceneContext } from './device';
+import { DeviceConfig, GroupContext, Grouping, NanoleafDevice, OffAction, SceneContext } from './device';
 import { SCENE_CATALOG_FILE, SceneCatalog } from './sceneCatalog';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings';
 import { TokenStore } from './tokenStore';
@@ -22,6 +22,8 @@ export interface SceneBridgeConfig extends PlatformConfig {
   discovery?: boolean;
   devices?: DeviceConfig[];
   offAction?: OffAction;
+  /** How scenes appear in HomeKit, default `none` (one accessory per scene). Devices can override it. */
+  grouping?: Grouping;
   namePrefix?: string;
   include?: string[];
   exclude?: string[];
@@ -81,7 +83,7 @@ export class NanoleafSceneBridgePlatform implements DynamicPlatformPlugin {
   /** Hands over the cached accessories last seen for a device, so they answer "No Response" until it connects. */
   claimAccessoriesForDevice(key: string, host: string): PlatformAccessory[] {
     const claimed = [...this.unclaimed.values()].filter((accessory) => {
-      const context = accessory.context as Partial<SceneContext>;
+      const context = accessory.context as Partial<SceneContext | GroupContext>;
       return context.deviceKey ? context.deviceKey === key : context.host === host;
     });
     claimed.forEach((accessory) => this.unclaimed.delete(accessory.UUID));
@@ -218,7 +220,7 @@ export class NanoleafSceneBridgePlatform implements DynamicPlatformPlugin {
     }
 
     this.log.info(`Found ${service.name} (${txt.md ?? 'Nanoleaf'}) at ${address}.`);
-    this.addDevice(new NanoleafDevice(this, { key, host: address, port, name: service.name }));
+    this.addDevice(new NanoleafDevice(this, { key, host: address, port, discoveredName: service.name }));
   }
 
   private shutdown(): void {
