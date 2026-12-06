@@ -77,8 +77,9 @@ npm install -g homebridge-nanoleaf-scene-bridge
 | `devices[].grouping` | `none` or `device`: overrides `grouping` for this device |
 | `devices[].pollInterval`, `devices[].statePollInterval`, `devices[].sceneListMethod` | Override `pollInterval`, `statePollInterval` and `sceneListMethod` for this device |
 | `grouping` | How scenes appear in HomeKit: `none` gives one accessory per scene (default); `device` gives one accessory per device, named *&lt;device name&gt; Scenes*, with a switch per scene named *&lt;device name&gt; Scenes - &lt;scene&gt;*. See [Grouping](#grouping) |
+| `groupSuffix` | Word put after the device name to name a grouped accessory, default `"Scenes"` (e.g. *Balcony Lights Scenes*). A single space (or `""` in the JSON) for just the device name |
 | `offAction` | Turning off the active scene's switch: `off` turns the lights off (default), `previous` switches back to the previous scene, `none` does nothing |
-| `namePrefix` | Text put in front of every scene name, default `"Nanoleaf - "` (e.g. *Nanoleaf - Sky Dive*). Empty for the bare scene names. Not used for grouped scenes |
+| `namePrefix` | Text put in front of every scene name, default `"Nanoleaf - "` (e.g. *Nanoleaf - Sky Dive*). A single space (or `""` in the JSON) for the bare scene names. Not used for grouped scenes |
 | `include` | Only expose these scenes (case-insensitive). Empty means all. Normally set with the ticks on the settings page |
 | `exclude` | Hide these scenes. Normally set with the ticks on the settings page |
 | `pollInterval` | Seconds between full checks of the device (details, scene list, active scene), default `15`, minimum `5`. See [Polling](#polling) |
@@ -144,6 +145,11 @@ be added to Home app scenes on its own; the Home app can also show them as separ
 
 - The device reports its factory name (e.g. *Nanoleaf OSL A1B*), not the name set in the Nanoleaf app, so set `name` to
   get a friendly one.
+- `groupSuffix` changes the word after the device name: `"Effects"` gives *Balcony Lights Effects* and
+  *Balcony Lights Effects - Sky Dive*; a single space gives *Balcony Lights* and *Balcony Lights - Sky Dive*. (The
+  settings page drops an emptied field, which brings back *Scenes*; a space, or `""` in the JSON, stays.) Changing
+  it only renames the accessory and its switches, so Home app scenes keep working. Without a suffix the group may have
+  the same name as the light itself in the Home app, which can confuse Siri.
 - Changing `grouping` replaces the device's switches with new ones: Home app scenes and automations that use them have
   to be set up again.
 - One accessory can hold at most 98 scene switches; hide scenes you do not need if a device has more.

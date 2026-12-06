@@ -90,8 +90,8 @@ const EVENT_STREAM_MAX_MS = 30 * 60_000;
 const DEFAULT_POLL_SECONDS = 15;
 const FAILURE_REMINDER_MS = 60 * 60_000;
 export const DEFAULT_NAME_PREFIX = 'Nanoleaf - ';
-/** Appended to the device name to name its group accessory, e.g. "Balcony Lights Scenes". */
-export const GROUP_NAME_SUFFIX = ' Scenes';
+/** Default word after the device name in its group accessory's name, e.g. "Balcony Lights Scenes". */
+export const DEFAULT_GROUP_SUFFIX = 'Scenes';
 /** HAP allows 100 services per accessory, including Accessory Information; leave some room. */
 export const MAX_GROUP_SWITCHES = 98;
 const MIN_POLL_SECONDS = 5;
@@ -748,9 +748,13 @@ export class NanoleafDevice {
     return this.config.name?.trim() || info?.name || this.config.discoveredName || this.host;
   }
 
-  /** Grouping `device`: the group accessory's name, e.g. "Balcony Lights Scenes". */
+  /**
+   * Grouping `device`: the group accessory's name, the device name followed by `groupSuffix`
+   * (default "Scenes"), e.g. "Balcony Lights Scenes". An empty suffix leaves the device name alone.
+   */
   private groupName(info: NanoleafInfo): string {
-    return toHomeKitName(`${this.deviceName(info)}${GROUP_NAME_SUFFIX}`);
+    const suffix = (this.platform.config.groupSuffix ?? DEFAULT_GROUP_SUFFIX).trim();
+    return toHomeKitName(suffix ? `${this.deviceName(info)} ${suffix}` : this.deviceName(info));
   }
 
   /** Grouping `device`: a switch's name, e.g. "Balcony Lights Scenes - Sky Dive". */

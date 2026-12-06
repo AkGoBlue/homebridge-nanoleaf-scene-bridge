@@ -24,6 +24,8 @@ export interface SceneBridgeConfig extends PlatformConfig {
   offAction?: OffAction;
   /** How scenes appear in HomeKit, default `none` (one accessory per scene). Devices can override it. */
   grouping?: Grouping;
+  /** Grouping `device`: put after the device name to name its accessory, default "Scenes"; empty for none. */
+  groupSuffix?: string;
   namePrefix?: string;
   include?: string[];
   exclude?: string[];

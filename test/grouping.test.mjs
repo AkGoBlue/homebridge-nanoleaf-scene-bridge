@@ -209,6 +209,37 @@ test('a switch renamed in the Home app keeps its name until the plugin naming ch
   assert.equal(nameOf(switchesOf(group)[0]), 'Front Porch Scenes - Sky Dive');
 });
 
+test('groupSuffix changes the word after the device name; empty or a space leaves just the device name', async () => {
+  scenes = ['Sky Dive'];
+  const custom = await run({ grouping: 'device', groupSuffix: ' Effects ', devices: [{ name: 'Balcony Lights' }] });
+  assert.equal(custom.published[0].displayName, 'Balcony Lights Effects');
+  assert.equal(nameOf(switchesOf(custom.published[0])[0]), 'Balcony Lights Effects - Sky Dive');
+
+  const none = await run({ grouping: 'device', groupSuffix: '', devices: [{ name: 'Balcony Lights' }] });
+  assert.equal(none.published[0].displayName, 'Balcony Lights');
+  assert.equal(nameOf(switchesOf(none.published[0])[0]), 'Balcony Lights - Sky Dive');
+
+  // The settings page drops an empty field, so a single space is how it is cleared there.
+  const space = await run({ grouping: 'device', groupSuffix: ' ', devices: [{ name: 'Balcony Lights' }] });
+  assert.equal(space.published[0].displayName, 'Balcony Lights');
+  assert.equal(nameOf(switchesOf(space.published[0])[0]), 'Balcony Lights - Sky Dive');
+});
+
+test('changing groupSuffix renames the same group accessory instead of replacing it', async () => {
+  scenes = ['Sky Dive', 'Northern Lights'];
+  const first = await run({ grouping: 'device', devices: [{ name: 'Balcony Lights' }] });
+  const [group] = first.published;
+
+  const renamed = await run({ grouping: 'device', groupSuffix: '', devices: [{ name: 'Balcony Lights' }] }, [group]);
+  assert.equal(renamed.registered.length, 0);
+  assert.equal(renamed.unregistered.length, 0);
+  assert.deepEqual(renamed.published, [group]);
+  assert.equal(group.displayName, 'Balcony Lights');
+  assert.equal(group.getService(hap.Service.AccessoryInformation).getCharacteristic(hap.Characteristic.Name).value,
+    'Balcony Lights');
+  assert.deepEqual(switchesOf(group).map(nameOf), ['Balcony Lights - Sky Dive', 'Balcony Lights - Northern Lights']);
+});
+
 test('turning on a grouped switch selects its scene on the device', async () => {
   scenes = ['Sky Dive', 'Northern Lights'];
   const first = await run({ grouping: 'device' });
