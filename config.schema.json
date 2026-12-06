@@ -43,6 +43,31 @@
               "type": "string",
               "description": "Leave empty to pair automatically by holding the power button for 5-7 seconds."
             },
+            "name": {
+              "title": "Name (optional)",
+              "type": "string",
+              "placeholder": "Balcony Lights",
+              "description": "Name of this device in HomeKit when its scenes are grouped, e.g. \"Balcony Lights\" gives \"Balcony Lights Scenes\". Leave empty for the name the device reports (its factory name, e.g. \"Nanoleaf OSL A1B\")."
+            },
+            "grouping": {
+              "title": "Show this device's scenes as",
+              "type": "string",
+              "description": "Leave empty to use the setting below.",
+              "oneOf": [
+                {
+                  "title": "One accessory per scene",
+                  "enum": [
+                    "none"
+                  ]
+                },
+                {
+                  "title": "One accessory for the device, with a switch per scene",
+                  "enum": [
+                    "device"
+                  ]
+                }
+              ]
+            },
             "pollInterval": {
               "title": "Full check interval (seconds)",
               "type": "integer",
@@ -82,7 +107,27 @@
             }
           }
         },
-        "description": "Only needed for devices that automatic discovery cannot find (e.g. on another network without an mDNS reflector)."
+        "description": "Needed for devices that automatic discovery cannot find (e.g. on another network without an mDNS reflector), and to give a device its own name or grouping."
+      },
+      "grouping": {
+        "title": "Show scenes as",
+        "type": "string",
+        "default": "none",
+        "description": "Grouping puts all scenes of a device in one Home app tile named after the device, e.g. \"Balcony Lights Scenes\" with the switches \"Balcony Lights Scenes - Sky Dive\" and so on. Changing this replaces the switches, so Home app scenes using them have to be set up again.",
+        "oneOf": [
+          {
+            "title": "One accessory per scene",
+            "enum": [
+              "none"
+            ]
+          },
+          {
+            "title": "One accessory per device, with a switch per scene",
+            "enum": [
+              "device"
+            ]
+          }
+        ]
       },
       "offAction": {
         "title": "Turning off the active scene's switch",
@@ -112,7 +157,7 @@
       "namePrefix": {
         "title": "Name prefix",
         "type": "string",
-        "description": "Put in front of every scene name in HomeKit, e.g. \"Nanoleaf - Sky Dive\". Leave empty for the bare scene names.",
+        "description": "Put in front of every scene name in HomeKit, e.g. \"Nanoleaf - Sky Dive\". Leave empty for the bare scene names. Grouped scenes are named after their device instead.",
         "default": "Nanoleaf - "
       },
       "include": {
@@ -190,6 +235,8 @@
             "devices[].host",
             "devices[].port",
             "devices[].token",
+            "devices[].name",
+            "devices[].grouping",
             "devices[].pollInterval",
             "devices[].statePollInterval",
             "devices[].sceneListMethod"
@@ -198,6 +245,7 @@
         }
       ]
     },
+    "grouping",
     "offAction",
     "namePrefix",
     {

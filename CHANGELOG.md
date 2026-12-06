@@ -10,6 +10,8 @@
 - The *Poll interval* field on the settings page is now called *Full check interval*. The `pollInterval` key and its
   default are unchanged.
 - Going back to an earlier version: it ignores the new settings, so devices are checked every `pollInterval` again.
+  A device with `grouping` set to `device` returns to one accessory per scene, which replaces its accessories, so Home
+  app scenes and automations using its switches have to be set up again.
 
 ### Added
 - **State checks** (`statePollInterval`): for devices that don't push changes (string, permanent outdoor and holiday
@@ -22,6 +24,13 @@
   switches to `requestAll`, the call the Essentials API docs describe, for a device that rejects it; before, such a
   device's switches stayed unavailable. `effectsList` keeps the previous behavior exactly; `requestAll` uses only the
   documented call, which leaves out scenes with newer motions such as Checkerboard or Weave.
+- **Grouping** (`grouping`): `device` shows all scenes of a device as switches of one accessory named after the device,
+  e.g. *Balcony Lights Scenes* with *Balcony Lights Scenes - Sky Dive* and so on. The default, `none`, keeps one accessory per
+  scene exactly as before. Each device can override the setting (`devices[].grouping`).
+- **Device names** (`devices[].name`): the name a grouped device gets in HomeKit. Devices only report their factory
+  name (e.g. *Nanoleaf OSL A1B*), not the name set in the Nanoleaf app. The configured name is also used in the log.
+- Changing the grouping removes the switches of the previous layout; renames made in the Home app are kept until the
+  plugin's own naming changes, as for scene accessories.
 
 ### Fixed
 - **The plugin kept the device's connections busy**: after each request the connection stayed open for a few seconds,

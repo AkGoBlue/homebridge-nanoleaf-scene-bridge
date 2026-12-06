@@ -1,4 +1,4 @@
-import type { PlatformAccessory } from 'homebridge';
+import type { PlatformAccessory, Service } from 'homebridge';
 
 import {
   DEFAULT_PORT,
@@ -18,6 +18,13 @@ import { PLUGIN_NAME } from './settings';
 export type OffAction = 'off' | 'previous' | 'none';
 
 /**
+ * How the scenes of a device appear in HomeKit:
+ * - `none`: one accessory per scene (the original layout),
+ * - `device`: one accessory per device, holding one switch per scene.
+ */
+export type Grouping = 'none' | 'device';
+
+/**
  * How to read the scene list of devices whose info leaves it out (string, permanent outdoor and holiday lights).
  * `auto` uses `effectsList` and falls back to `requestAll` if the device rejects it.
  */
@@ -27,6 +34,10 @@ export interface DeviceConfig {
   host: string;
   port?: number;
   token?: string;
+  /** Name for this device in HomeKit, e.g. "Balcony Lights". Defaults to the name the device reports (its factory name). */
+  name?: string;
+  /** Overrides the global `grouping` for this device. */
+  grouping?: Grouping;
   /** Overrides the global `pollInterval` for this device. */
   pollInterval?: number;
   /** Overrides the global `statePollInterval` for this device. */
@@ -39,17 +50,37 @@ export interface DeviceConfig {
 export interface DeviceOptions extends DeviceConfig {
   /** Stable identity used for the stored token and cached accessories. Configured devices use their host. */
   key: string;
-  /** Name to log until the device reports its own. */
-  name?: string;
+  /** Name the device announced during discovery, logged until the device reports its own. */
+  discoveredName?: string;
 }
 
+/** Context of a scene accessory (grouping `none`). Accessories cached before grouping existed have no `kind`. */
 export interface SceneContext {
+  kind?: 'scene';
   serialNo: string;
   host: string;
   deviceKey?: string;
   effect: string;
   /** The name last given to the switch by the plugin. */
   namedAs?: string;
+}
+
+/** Context of a device's group accessory (grouping `device`); its switches have the scene name as subtype. */
+export interface GroupContext {
+  kind: 'group';
+  serialNo: string;
+  host: string;
+  deviceKey?: string;
+  /** The name last given to the accessory by the plugin. */
+  namedAs?: string;
+  /** The name last given to each switch by the plugin, keyed by scene. */
+  switchNames?: Record<string, string>;
+}
+
+/** One scene switch: its own accessory (grouping `none`) or a service of the group accessory (grouping `device`). */
+interface SceneSwitch {
+  accessory: PlatformAccessory;
+  service: Service;
 }
 
 const PAIRING_RETRY_MS = 5_000;
@@ -59,6 +90,10 @@ const EVENT_STREAM_MAX_MS = 30 * 60_000;
 const DEFAULT_POLL_SECONDS = 15;
 const FAILURE_REMINDER_MS = 60 * 60_000;
 export const DEFAULT_NAME_PREFIX = 'Nanoleaf - ';
+/** Appended to the device name to name its group accessory, e.g. "Balcony Lights Scenes". */
+export const GROUP_NAME_SUFFIX = ' Scenes';
+/** HAP allows 100 services per accessory, including Accessory Information; leave some room. */
+export const MAX_GROUP_SWITCHES = 98;
 const MIN_POLL_SECONDS = 5;
 const MIN_STATE_POLL_SECONDS = 2;
 
@@ -86,8 +121,10 @@ export class NanoleafDevice {
   private streaming = false;
   private wake?: () => void;
 
-  /** Scene switch accessories, keyed by effect name. */
-  private readonly scenes = new Map<string, PlatformAccessory>();
+  /** Scene switches, keyed by effect name. */
+  private readonly scenes = new Map<string, SceneSwitch>();
+  /** The group accessory holding every switch, with grouping `device`. */
+  private group?: PlatformAccessory;
   private readonly lastSwitchState = new Map<string, boolean>();
   private readonly abort = new AbortController();
   /** Time between checks. */
@@ -123,17 +160,61 @@ export class NanoleafDevice {
     return this.config.host;
   }
 
+  /** The device's own setting, else the global one, else `none` (the original layout). */
+  get grouping(): Grouping {
+    return validGrouping(this.config.grouping) ?? validGrouping(this.platform.config.grouping) ?? 'none';
+  }
+
   private get stopped(): boolean {
     return this.abort.signal.aborted;
   }
 
   start(): void {
+    // Cached accessories of the other layout (the grouping setting changed) are removed.
+    const retired: PlatformAccessory[] = [];
     for (const accessory of this.platform.claimAccessoriesForDevice(this.key, this.host)) {
-      const { effect } = accessory.context as SceneContext;
-      this.scenes.set(effect, accessory);
-      this.configureScene(accessory, effect);
+      if (!this.adoptCached(accessory)) {
+        retired.push(accessory);
+      }
+    }
+    if (retired.length > 0) {
+      this.log('info', `Removing ${retired.length} accessories of the previous layout (grouping is now "${this.grouping}").`);
+      this.platform.unregisterAccessories(retired);
     }
     this.run().catch((err) => this.log('error', `Stopped unexpectedly: ${errorMessage(err)}`));
+  }
+
+  /** Takes over a cached accessory if it fits the current layout; returns false otherwise. */
+  private adoptCached(accessory: PlatformAccessory): boolean {
+    const { Service } = this.platform;
+    const context = accessory.context as Partial<SceneContext> | GroupContext;
+    if (context.kind === 'group') {
+      if (this.grouping !== 'device' || this.group) {
+        return false;
+      }
+      this.adoptGroup(accessory);
+      return true;
+    }
+    const effect = (context as Partial<SceneContext>).effect;
+    if (this.grouping !== 'none' || !effect || this.scenes.has(effect)) {
+      return false;
+    }
+    const service = accessory.getService(Service.Switch) ?? accessory.addService(Service.Switch, this.sceneName(effect));
+    this.scenes.set(effect, { accessory, service });
+    this.configureSceneAccessory(accessory, service, effect);
+    return true;
+  }
+
+  /** Uses `accessory` as the group accessory and wires up the switches it already has. */
+  private adoptGroup(accessory: PlatformAccessory): void {
+    const { Service } = this.platform;
+    this.group = accessory;
+    for (const service of accessory.services) {
+      if (service.UUID === Service.Switch.UUID && service.subtype && !this.scenes.has(service.subtype)) {
+        this.scenes.set(service.subtype, { accessory, service });
+        this.wireSwitch(service, service.subtype);
+      }
+    }
   }
 
   stop(): void {
@@ -459,38 +540,51 @@ export class NanoleafDevice {
     }
   }
 
-  /** Creates, reuses and removes switch accessories so they match the device's scene list. */
+  /** Creates, reuses and removes switches so they match the device's scene list. */
   private syncScenes(info: NanoleafInfo): void {
     const wanted = this.filterScenes(info.effects?.effectsList ?? []);
-    const key = `${info.serialNo}|${info.model}|${info.firmwareVersion}|${wanted.join('|')}`;
+    const key = `${this.grouping}|${this.groupName(info)}|${info.serialNo}|${info.model}|${info.firmwareVersion}|` +
+      wanted.join('|');
     if (key === this.scenesKey) {
       return;
     }
     this.scenesKey = key;
 
-    const { api } = this.platform;
+    const { added, removed } = this.grouping === 'device' ? this.syncGroup(info, wanted) : this.syncSceneAccessories(info, wanted);
+
+    // On the first sync only removals are news (e.g. scenes deselected in the settings).
+    if (added > 0 && this.hasSynced || removed > 0) {
+      this.log('info', `Scene list changed: ${added} added, ${removed} removed.`);
+    }
+  }
+
+  /** Grouping `none`: one accessory per scene. */
+  private syncSceneAccessories(info: NanoleafInfo, wanted: string[]): { added: number; removed: number } {
+    const { api, Service } = this.platform;
     const added: PlatformAccessory[] = [];
     const reused: PlatformAccessory[] = [];
     const wantedSet = new Set(wanted);
 
     for (const effect of wanted) {
-      let accessory = this.scenes.get(effect);
-      if (!accessory) {
+      let sceneSwitch = this.scenes.get(effect);
+      if (!sceneSwitch) {
         const uuid = api.hap.uuid.generate(`${PLUGIN_NAME}:${info.serialNo}:${effect}`);
-        accessory = this.platform.claimAccessory(uuid);
+        let accessory = this.platform.claimAccessory(uuid);
         if (accessory) {
           reused.push(accessory);
         } else {
           accessory = new api.platformAccessory(this.sceneName(effect), uuid);
           added.push(accessory);
         }
-        this.scenes.set(effect, accessory);
+        const service = accessory.getService(Service.Switch) ?? accessory.addService(Service.Switch, this.sceneName(effect));
+        sceneSwitch = { accessory, service };
+        this.scenes.set(effect, sceneSwitch);
       }
-      this.configureScene(accessory, effect, info);
+      this.configureSceneAccessory(sceneSwitch.accessory, sceneSwitch.service, effect, info);
     }
 
     const removed: PlatformAccessory[] = [];
-    for (const [effect, accessory] of this.scenes) {
+    for (const [effect, { accessory }] of this.scenes) {
       if (!wantedSet.has(effect)) {
         removed.push(accessory);
         this.scenes.delete(effect);
@@ -503,11 +597,84 @@ export class NanoleafDevice {
       api.updatePlatformAccessories(reused);
     }
     this.platform.unregisterAccessories(removed);
+    return { added: added.length, removed: removed.length };
+  }
 
-    // On the first sync only removals are news (e.g. scenes deselected in the settings).
-    if (added.length > 0 && this.hasSynced || removed.length > 0) {
-      this.log('info', `Scene list changed: ${added.length} added, ${removed.length} removed.`);
+  /** Grouping `device`: one accessory for the device, with one switch per scene. */
+  private syncGroup(info: NanoleafInfo, wanted: string[]): { added: number; removed: number } {
+    const { api, Service, Characteristic } = this.platform;
+    if (wanted.length > MAX_GROUP_SWITCHES) {
+      this.log('warn', `${wanted.length} scenes are more than one accessory can hold; only the first ` +
+        `${MAX_GROUP_SWITCHES} are exposed. Hide some in the plugin settings.`);
+      wanted = wanted.slice(0, MAX_GROUP_SWITCHES);
     }
+
+    let isNew = false;
+    if (!this.group) {
+      const uuid = api.hap.uuid.generate(`${PLUGIN_NAME}:${info.serialNo}:scenes`);
+      const cached = this.platform.claimAccessory(uuid);
+      if (cached) {
+        this.adoptGroup(cached);
+      } else {
+        this.group = new api.platformAccessory(this.groupName(info), uuid);
+        isNew = true;
+      }
+    }
+    const group = this.group!;
+
+    const previous = group.context as Partial<GroupContext>;
+    const context: GroupContext = {
+      kind: 'group',
+      serialNo: info.serialNo,
+      host: this.host,
+      deviceKey: this.key,
+      namedAs: previous.namedAs,
+      switchNames: { ...previous.switchNames },
+    };
+    group.context = context;
+    this.setAccessoryInformation(group, info);
+
+    // Like the switches, the accessory takes a new name only when the plugin's naming changed.
+    const name = this.groupName(info);
+    if (context.namedAs !== name) {
+      group.updateDisplayName(name);
+      group.getService(Service.AccessoryInformation)!.setCharacteristic(Characteristic.Name, name);
+      context.namedAs = name;
+    }
+
+    let added = 0;
+    const wantedSet = new Set(wanted);
+    for (const effect of wanted) {
+      let sceneSwitch = this.scenes.get(effect);
+      if (!sceneSwitch) {
+        const service = group.getServiceById(Service.Switch, effect) ??
+          group.addService(Service.Switch, this.groupSwitchName(info, effect), effect);
+        sceneSwitch = { accessory: group, service };
+        this.scenes.set(effect, sceneSwitch);
+        added++;
+      }
+      this.nameSwitch(sceneSwitch.service, this.groupSwitchName(info, effect), context.switchNames![effect],
+        (named) => (context.switchNames![effect] = named));
+      this.wireSwitch(sceneSwitch.service, effect);
+    }
+
+    let removed = 0;
+    for (const [effect, { service }] of this.scenes) {
+      if (!wantedSet.has(effect)) {
+        group.removeService(service);
+        delete context.switchNames![effect];
+        this.scenes.delete(effect);
+        this.lastSwitchState.delete(effect);
+        removed++;
+      }
+    }
+
+    if (isNew) {
+      this.platform.registerAccessories([group]);
+    } else {
+      api.updatePlatformAccessories([group]);
+    }
+    return { added, removed };
   }
 
   private filterScenes(effects: string[]): string[] {
@@ -524,41 +691,71 @@ export class NanoleafDevice {
     });
   }
 
-  /** Wires the switch handlers; with `info` (once connected) also updates the accessory details. */
-  private configureScene(accessory: PlatformAccessory, effect: string, info?: NanoleafInfo): void {
-    const { Service, Characteristic } = this.platform;
-    const name = this.sceneName(effect);
-
+  /**
+   * Grouping `none`: names the scene accessory's switch and wires its handlers; with `info`
+   * (once connected) also updates the accessory details.
+   */
+  private configureSceneAccessory(accessory: PlatformAccessory, service: Service, effect: string, info?: NanoleafInfo): void {
     if (info) {
       const { namedAs } = accessory.context as Partial<SceneContext>;
-      const context: SceneContext = { serialNo: info.serialNo, host: this.host, deviceKey: this.key, effect, namedAs };
+      const context: SceneContext = { kind: 'scene', serialNo: info.serialNo, host: this.host, deviceKey: this.key, effect, namedAs };
       accessory.context = context;
-      accessory.getService(Service.AccessoryInformation)!
-        .setCharacteristic(Characteristic.Manufacturer, info.manufacturer || 'Nanoleaf')
-        .setCharacteristic(Characteristic.Model, info.model || 'Nanoleaf')
-        .setCharacteristic(Characteristic.SerialNumber, info.serialNo)
-        .setCharacteristic(Characteristic.FirmwareRevision, info.firmwareVersion);
+      this.setAccessoryInformation(accessory, info);
     }
+    const context = accessory.context as Partial<SceneContext>;
+    this.nameSwitch(service, this.sceneName(effect), context.namedAs, (named) => (context.namedAs = named));
+    this.wireSwitch(service, effect);
+  }
 
-    const service = accessory.getService(Service.Switch) ?? accessory.addService(Service.Switch, name);
+  private setAccessoryInformation(accessory: PlatformAccessory, info: NanoleafInfo): void {
+    const { Service, Characteristic } = this.platform;
+    accessory.getService(Service.AccessoryInformation)!
+      .setCharacteristic(Characteristic.Manufacturer, info.manufacturer || 'Nanoleaf')
+      .setCharacteristic(Characteristic.Model, info.model || 'Nanoleaf')
+      .setCharacteristic(Characteristic.SerialNumber, info.serialNo)
+      .setCharacteristic(Characteristic.FirmwareRevision, info.firmwareVersion);
+  }
+
+  /**
+   * The Home app keeps the name a switch had when it was added and only follows ConfiguredName
+   * afterwards. Push our name only when it changed here (`namedAs` is the name pushed last), so a
+   * rename in the Home app is kept.
+   */
+  private nameSwitch(service: Service, name: string, namedAs: string | undefined, remember: (name: string) => void): void {
+    const { Characteristic } = this.platform;
     service.setCharacteristic(Characteristic.Name, name);
-    // The Home app keeps the name a switch had when it was added and only follows ConfiguredName
-    // afterwards. Push our name only when it changed here, so a rename in the Home app is kept.
     if (!service.testCharacteristic(Characteristic.ConfiguredName)) {
       service.addOptionalCharacteristic(Characteristic.ConfiguredName);
     }
-    const context = accessory.context as Partial<SceneContext>;
-    if (context.namedAs !== name) {
+    if (namedAs !== name) {
       service.setCharacteristic(Characteristic.ConfiguredName, name);
-      context.namedAs = name;
+      remember(name);
     }
-    service.getCharacteristic(Characteristic.On)
+  }
+
+  private wireSwitch(service: Service, effect: string): void {
+    service.getCharacteristic(this.platform.Characteristic.On)
       .onGet(() => this.getSceneState(effect))
       .onSet((value) => this.setSceneState(effect, Boolean(value)));
   }
 
   private sceneName(effect: string): string {
     return toHomeKitName(`${this.platform.config.namePrefix ?? DEFAULT_NAME_PREFIX}${effect}`);
+  }
+
+  /** The device's name: the configured one, else the one it reports (its factory name, e.g. "Nanoleaf OSL A1B"). */
+  private deviceName(info?: NanoleafInfo): string {
+    return this.config.name?.trim() || info?.name || this.config.discoveredName || this.host;
+  }
+
+  /** Grouping `device`: the group accessory's name, e.g. "Balcony Lights Scenes". */
+  private groupName(info: NanoleafInfo): string {
+    return toHomeKitName(`${this.deviceName(info)}${GROUP_NAME_SUFFIX}`);
+  }
+
+  /** Grouping `device`: a switch's name, e.g. "Balcony Lights Scenes - Sky Dive". */
+  private groupSwitchName(info: NanoleafInfo, effect: string): string {
+    return toHomeKitName(`${this.groupName(info)} - ${effect}`);
   }
 
   private isSceneActive(effect: string): boolean {
@@ -638,12 +835,12 @@ export class NanoleafDevice {
     if (!this.reachable) {
       return;
     }
-    const { Service, Characteristic } = this.platform;
-    for (const [effect, accessory] of this.scenes) {
+    const { Characteristic } = this.platform;
+    for (const [effect, { service }] of this.scenes) {
       const active = this.isSceneShownActive(effect);
       if (this.lastSwitchState.get(effect) !== active) {
         this.lastSwitchState.set(effect, active);
-        accessory.getService(Service.Switch)?.updateCharacteristic(Characteristic.On, active);
+        service.updateCharacteristic(Characteristic.On, active);
       }
     }
   }
@@ -676,8 +873,7 @@ export class NanoleafDevice {
   }
 
   private log(level: 'debug' | 'info' | 'warn' | 'error', message: string): void {
-    const name = this.info?.name ?? this.config.name ?? this.host;
-    this.platform.log[level](`[${name}] ${message}`);
+    this.platform.log[level](`[${this.deviceName(this.info)}] ${message}`);
   }
 }
 
@@ -691,6 +887,10 @@ export function toHomeKitName(name: string): string {
     .replace(/\s+/g, ' ')
     .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
   return cleaned || 'Nanoleaf Scene';
+}
+
+function validGrouping(value: unknown): Grouping | undefined {
+  return value === 'none' || value === 'device' ? value : undefined;
 }
 
 function validSceneListMethod(value: unknown): SceneListMethod | undefined {
