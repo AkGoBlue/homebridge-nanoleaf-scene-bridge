@@ -1,7 +1,7 @@
 {
   "name": "homebridge-nanoleaf-scene-bridge",
   "displayName": "Nanoleaf Scene Bridge",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Exposes the scenes of Wi-Fi Nanoleaf devices to HomeKit as switches that track the active scene, ready to be used in Home app scenes.",
   "author": "palmaiz",
   "license": "MIT",
@@ -38,6 +38,7 @@
   },
   "keywords": [
     "homebridge-plugin",
+    "supports-hap",
     "homebridge",
     "homekit",
     "nanoleaf",
@@ -47,16 +48,16 @@
     "wifi"
   ],
   "engines": {
-    "node": "^20.18.0 || ^22.10.0 || ^24.0.0",
+    "node": "^22.12.0 || ^24.0.0 || ^26.0.0",
     "homebridge": "^1.8.0 || ^2.0.0"
   },
   "devDependencies": {
-    "@types/node": "^20.19.0",
+    "@types/node": "^22.12.0",
     "homebridge": "^2.4.0",
     "typescript": "^5.9.0"
   },
   "dependencies": {
-    "@homebridge/plugin-ui-utils": "^2.2.6",
+    "@homebridge/plugin-ui-utils": "^2.3.1",
     "bonjour-service": "^1.4.4"
   }
 }

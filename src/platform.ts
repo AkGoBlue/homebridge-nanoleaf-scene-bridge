@@ -169,7 +169,11 @@ export class NanoleafSceneBridgePlatform implements DynamicPlatformPlugin {
 
   private startDiscovery(): void {
     try {
-      this.bonjour = new Bonjour();
+      // Without a callback bonjour-service throws socket errors (e.g. port 5353 in use), crashing the bridge.
+      this.bonjour = new Bonjour({}, (err: unknown) => {
+        this.log.error(`Discovery stopped: ${err instanceof Error ? err.message : err}. ` +
+          'Add your devices by IP address instead.');
+      });
       this.browser = this.bonjour.find({ type: 'nanoleafapi' });
       this.browser.on('up', (service: BonjourService) => this.onDiscovered(service));
     } catch (err) {

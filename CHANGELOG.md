@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.0
+
+### Changed
+- **Node.js 26 support**: the plugin now declares Node.js 22, 24 and 26 (the versions Homebridge supports), so
+  Homebridge no longer warns about the Node.js version on Node 26. Node.js 20, which reached end of life, is no longer
+  listed. Tested on Node.js 26.14 with Homebridge 2.6.0-beta.8 and Homebridge UI 5.30.2.
+- Declares the `supports-hap` keyword, as Homebridge UI 5.28+ expects.
+- Updated `@homebridge/plugin-ui-utils` to 2.3.1.
+
+### Fixed
+- A network error of automatic discovery (e.g. the mDNS port 5353 not being available) could crash the child bridge;
+  it is now logged instead, and devices added by IP address keep working.
+
 ## 1.0.1
 
 ### Fixed

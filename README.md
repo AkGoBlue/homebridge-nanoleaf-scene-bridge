@@ -30,6 +30,7 @@ scene that turns its switch on. From then on it works like any other HomeKit sce
 - Switches are named like *Nanoleaf - Sky Dive*; the prefix can be changed or removed, and renames made in the Home app are kept
 - Scene names are cleaned up for HomeKit (e.g. emoji are removed)
 - Multiple devices
+- Runs on Homebridge 1.8+ and 2.x (including the 2.6 beta) with Node.js 22, 24 or 26
 - Lightweight: a single small runtime dependency (`bonjour-service` for discovery)
 
 Thread-only Nanoleaf devices are not supported, because they do not offer the local Wi-Fi OpenAPI.
