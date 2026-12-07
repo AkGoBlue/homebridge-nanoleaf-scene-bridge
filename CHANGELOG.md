@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Upgrade notes
+- Existing configurations keep working as before: every new setting is off, or keeps the previous behavior, until it
+  is set.
+- One change applies to everyone, with no setting to undo it: each request to a device now closes its connection when
+  done, instead of leaving it open for reuse (see *Fixed*).
+- The *Poll interval* field on the settings page is now called *Full check interval*. The `pollInterval` key and its
+  default are unchanged.
+- Going back to an earlier version: it ignores the new settings. A device with `grouping` set to `device` returns to
+  one accessory per scene, which replaces its accessories, so Home app scenes and automations using its switches have
+  to be set up again.
+
 ### Added
 - **Grouping** (`grouping`): `device` shows all scenes of a device as switches of one accessory named after the device,
   e.g. *Balcony Lights Scenes* with *Balcony Lights Scenes - Sky Dive* and so on. The default, `none`, keeps one accessory per
