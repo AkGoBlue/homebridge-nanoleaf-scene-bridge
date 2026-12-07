@@ -15,6 +15,16 @@
   default.
 - Changing the grouping removes the switches of the previous layout; renames made in the Home app are kept until the
   plugin's own naming changes, as for scene accessories.
+- **State checks** (`statePollInterval`): for devices that don't push changes (string lights, permanent outdoor lights),
+  a lighter check of only power and the active scene between full checks, e.g. every 5 s with `pollInterval` at 60 s.
+  Unset, every check is a full check as before. The full check interval is rounded to a multiple of the state check
+  interval. Devices with an open event stream skip it.
+- **Per-device polling**: `devices[].pollInterval` and `devices[].statePollInterval` override the global settings.
+
+### Fixed
+- **The plugin kept the device's connections busy**: after each request the connection stayed open for a few seconds,
+  so with polling every 5 s one of the few connections Essentials devices accept was nearly always taken, and other
+  clients of the device were often reset (`ECONNRESET`). Each request now closes its connection when done.
 
 ## 1.1.0
 

@@ -49,6 +49,7 @@ export function apiBaseUrl(host: string, port: number): string {
 export async function requestToken(host: string, port = DEFAULT_PORT, timeoutMs = 5000): Promise<string> {
   const res = await fetch(`${apiBaseUrl(host, port)}/new`, {
     method: 'POST',
+    headers: { Connection: 'close' },
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) {
@@ -91,6 +92,11 @@ export class NanoleafClient {
     return parseEffectsList(JSON.parse(await this.request('GET', '/effects/effectsList')));
   }
 
+  /** Power state only, a lighter check than `getInfo`. */
+  async getPower(): Promise<boolean> {
+    return parsePower(JSON.parse(await this.request('GET', '/state/on')));
+  }
+
   async getSelectedEffect(): Promise<string> {
     return parseSelectedEffect(JSON.parse(await this.request('GET', '/effects/select')));
   }
@@ -105,17 +111,20 @@ export class NanoleafClient {
 
   /**
    * Reads the server-sent event stream until it ends or `signal` aborts,
-   * calling `onEvent` for every received message.
+   * calling `onOpen` once it is open and `onEvent` for every received message.
    */
   async streamEvents(
     ids: number[],
     onEvent: (id: number, events: NanoleafEvent[]) => void,
     signal: AbortSignal,
+    onOpen?: () => void,
   ): Promise<void> {
-    const res = await fetch(`${this.url}/events?id=${ids.join(',')}`, { signal });
+    // Closed when it ends: devices without an event stream answer 404 or 500, and that connection is not reused.
+    const res = await fetch(`${this.url}/events?id=${ids.join(',')}`, { signal, headers: { Connection: 'close' } });
     if (!res.ok || !res.body) {
       throw new NanoleafHttpError(`Event stream failed with HTTP ${res.status}`, res.status);
     }
+    onOpen?.();
 
     const decoder = new TextDecoder();
     let buffer = '';
@@ -140,10 +149,18 @@ export class NanoleafClient {
     return result;
   }
 
+  /**
+   * Each request closes its connection when done. Kept open, the idle connection takes up one of the
+   * few connections the newer models accept, and the Nanoleaf app or another client is then reset.
+   */
   private async send(method: string, path: string, body?: unknown): Promise<string> {
+    const headers: Record<string, string> = { Connection: 'close' };
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
     const res = await fetch(this.url + path, {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(this.timeoutMs),
     });
@@ -169,6 +186,15 @@ export function parseEffectsList(value: unknown): string[] {
 export function parseSelectedEffect(value: unknown): string {
   const selected = isRecord(value) && 'select' in value ? value.select : value;
   return typeof selected === 'string' ? selected : '';
+}
+
+/** Panels answer `{"value": true}`, Essentials devices (firmware 4.x and 5.x) wrap it: `{"on": {"value": true}}`. */
+export function parsePower(value: unknown): boolean {
+  const inner = isRecord(value) && isRecord(value.on) ? value.on : value;
+  if (!isRecord(inner) || typeof inner.value !== 'boolean') {
+    throw new Error(`Unexpected power state from the device: ${JSON.stringify(value)?.slice(0, 200)}`);
+  }
+  return inner.value;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -75,13 +75,36 @@ npm install -g homebridge-nanoleaf-scene-bridge
 | `devices[].token` | Optional auth token. Leave empty to pair automatically; the token is saved to `nanoleaf-scene-bridge-tokens.json` in the Homebridge storage folder |
 | `devices[].name` | Name of the device when its scenes are grouped, e.g. `"Balcony Lights"`. Default: the name the device reports, which is its factory name (e.g. *Nanoleaf OSL A1B*), not the name set in the Nanoleaf app |
 | `devices[].grouping` | `none` or `device`: overrides `grouping` for this device |
+| `devices[].pollInterval`, `devices[].statePollInterval` | Override `pollInterval` and `statePollInterval` for this device |
 | `grouping` | How scenes appear in HomeKit: `none` gives one accessory per scene (default); `device` gives one accessory per device, named *&lt;device name&gt; Scenes*, with a switch per scene named *&lt;device name&gt; Scenes - &lt;scene&gt;*. See [Grouping](#grouping) |
 | `groupSuffix` | Word put after the device name to name a grouped accessory, default `"Scenes"` (e.g. *Balcony Lights Scenes*). A single space (or `""` in the JSON) for just the device name |
 | `offAction` | Turning off the active scene's switch: `off` turns the lights off (default), `previous` switches back to the previous scene, `none` does nothing |
 | `namePrefix` | Text put in front of every scene name, default `"Nanoleaf - "` (e.g. *Nanoleaf - Sky Dive*). A single space (or `""` in the JSON) for the bare scene names. Not used for grouped scenes |
 | `include` | Only expose these scenes (case-insensitive). Empty means all. Normally set with the ticks on the settings page |
 | `exclude` | Hide these scenes. Normally set with the ticks on the settings page |
-| `pollInterval` | Fallback polling interval in seconds, default `15`, minimum `5` |
+| `pollInterval` | Seconds between full checks of the device (details, scene list, active scene), default `15`, minimum `5`. See [Polling](#polling) |
+| `statePollInterval` | Seconds between lighter checks of only power and the active scene, run between full checks, minimum `2`. Unset (default), every check is a full check. `pollInterval` is then rounded to a multiple of it |
+
+### Polling
+
+Panels, Shapes and Blocks push every change through an event stream, so polling is only a fallback for them. String
+lights and permanent outdoor lights don't push anything: a scene changed in the Nanoleaf app or by a schedule only shows
+up in HomeKit at the next check. A full check takes three requests. To pick up changes quickly without that load,
+check the state often and the scene list rarely:
+
+```json
+{
+  "pollInterval": 60,
+  "statePollInterval": 5
+}
+```
+
+This reads power and the active scene every 5 seconds (two short requests) and the full details every 60 seconds.
+A full check takes the place of every nth state check, so its interval is rounded to a whole number of state checks:
+`23` with `2` gives a full check every 24 seconds. Devices that push changes skip the state checks while their event
+stream is open. Each request closes its connection
+when done, because these devices accept only a few connections at a time and an idle one can get other clients, such as
+the Nanoleaf app, disconnected.
 
 ### Grouping
 

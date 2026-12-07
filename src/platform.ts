@@ -29,7 +29,13 @@ export interface SceneBridgeConfig extends PlatformConfig {
   namePrefix?: string;
   include?: string[];
   exclude?: string[];
+  /** Seconds between full checks (device info and scene list). Devices can override it. */
   pollInterval?: number;
+  /**
+   * Seconds between lighter checks of only power and the active scene, run between full checks.
+   * Unset, every check is a full check every `pollInterval`. Devices can override it.
+   */
+  statePollInterval?: number;
 }
 
 /** mDNS answers can be lost (especially through a reflector between networks), so ask again a few times. */
