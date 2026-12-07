@@ -39,6 +39,12 @@
 - **The other scene switches turned off only after the device answered**, which on polled devices could take a second
   or two. Turning on a scene switch now turns the others off in HomeKit right away; if the device call fails they show
   the active scene again.
+- **"Not paired yet" for a device that could not be reached**: with a mistyped address, or a device that was offline,
+  the log asked to enable *Connect to API*, which cannot help. It now says the device cannot be reached and why
+  (e.g. an unknown hostname), repeats that once an hour, and reports *Not paired yet* only once the device answers.
+- A device that was offline at startup checks the tokens saved for other entries again once it answers, instead of
+  asking to be paired again although one of them is its own.
+- The checks of saved tokens are logged at debug level (without the tokens); before, their failures were silent.
 
 ## 1.1.0
 

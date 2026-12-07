@@ -285,21 +285,18 @@ export class NanoleafDevice {
       this.platform.tokens.set(this.key, stored);
       return stored;
     }
-    // A device found again under a new identity or address (e.g. one that is also configured
-    // by hand) already accepts one of the known tokens, so it does not need to pair again.
-    for (const candidate of this.platform.knownTokens()) {
-      try {
-        await new NanoleafClient(this.host, this.port, candidate).getInfo();
-        this.platform.tokens.set(this.key, candidate);
-        return candidate;
-      } catch {
-        // Not this device's token.
-      }
+    const known = await this.tryKnownTokens();
+    if (known.token) {
+      return known.token;
     }
 
-    this.log('warn', `Not paired yet (${this.host}). In the Nanoleaf app open this device's settings and enable ` +
-      '"Connect to API", or hold the power button for 5-7 seconds. Pairing completes automatically.');
+    // Only a device that answers can be paired. Until it does, say that it cannot be reached rather than that it is
+    // not paired, which sends people to the Nanoleaf app for an address problem.
+    let state: 'unknown' | 'unreachable' | 'waiting' = 'unknown';
+    let unreachableSince = 0;
+    let lastWarning = 0;
     let attempts = 0;
+    let checkedKnownTokens = known.complete;
     while (!this.stopped) {
       try {
         const token = await requestToken(this.host, this.port);
@@ -307,14 +304,80 @@ export class NanoleafDevice {
         this.log('info', 'Paired successfully, the auth token is saved.');
         return token;
       } catch (err) {
-        attempts++;
-        // A reminder roughly every minute while waiting for the button press.
-        const level = attempts % 12 === 0 ? 'info' : 'debug';
-        this.log(level, `Waiting for pairing mode (${errorMessage(err)}).`);
+        const now = Date.now();
+        if (err instanceof NanoleafHttpError) {
+          if (state === 'unreachable') {
+            this.log('info', `Reachable again (${this.address}).`);
+          }
+          // Saved tokens could not be checked while the device was away: check them before asking to pair.
+          if (!checkedKnownTokens) {
+            checkedKnownTokens = true;
+            const retry = await this.tryKnownTokens();
+            if (retry.token) {
+              return retry.token;
+            }
+          }
+          if (state !== 'waiting') {
+            state = 'waiting';
+            attempts = 0;
+            this.log('warn', `Not paired yet (${this.host}). In the Nanoleaf app open this device's settings and enable ` +
+              '"Connect to API", or hold the power button for 5-7 seconds. Pairing completes automatically.');
+          } else {
+            attempts++;
+            // A reminder roughly every minute while waiting for the button press.
+            const level = attempts % 12 === 0 ? 'info' : 'debug';
+            this.log(level, `Waiting for pairing mode (${errorMessage(err)}).`);
+          }
+        } else if (state !== 'unreachable') {
+          state = 'unreachable';
+          unreachableSince = now;
+          lastWarning = now;
+          this.log('warn', `Cannot reach ${this.address} to pair: ${errorMessage(err)}. Check the address in the ` +
+            'plugin settings and that Homebridge can reach the device; pairing starts once it answers.');
+        } else if (now - lastWarning >= FAILURE_REMINDER_MS) {
+          // Once an hour, so a lasting problem stays visible in the log.
+          lastWarning = now;
+          this.log('warn', `Still cannot reach ${this.address} to pair (since ` +
+            `${new Date(unreachableSince).toLocaleString()}): ${errorMessage(err)}`);
+        } else {
+          this.log('debug', `Cannot reach ${this.address} to pair: ${errorMessage(err)}`);
+        }
       }
       await this.sleep(PAIRING_RETRY_MS);
     }
     return undefined;
+  }
+
+  /**
+   * A device found again under a new identity or address (e.g. one that is also configured by hand) already
+   * accepts one of the known tokens, so it does not need to pair again. `complete` is false when the device stopped
+   * answering (it could not be reached), so the check is worth repeating once it answers.
+   */
+  private async tryKnownTokens(): Promise<{ token?: string; complete: boolean }> {
+    const candidates = this.platform.knownTokens();
+    for (const [index, candidate] of candidates.entries()) {
+      // Never log the tokens themselves.
+      const which = `Saved token ${index + 1} of ${candidates.length}`;
+      try {
+        await new NanoleafClient(this.host, this.port, candidate).getInfo();
+        this.platform.tokens.set(this.key, candidate);
+        this.log('debug', `${which} is accepted by this device.`);
+        return { token: candidate, complete: true };
+      } catch (err) {
+        if (!(err instanceof NanoleafHttpError)) {
+          // The other checks would only wait for the same timeout.
+          this.log('debug', `${which} could not be checked, no answer from ${this.address}: ${errorMessage(err)}`);
+          return { complete: false };
+        }
+        this.log('debug', `${which} is not this device's (${errorMessage(err)}).`);
+      }
+    }
+    return { complete: true };
+  }
+
+  /** Host and port, for messages. */
+  private get address(): string {
+    return `${this.host}:${this.port}`;
   }
 
   private forgetToken(): void {
