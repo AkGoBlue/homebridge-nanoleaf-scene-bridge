@@ -13,6 +13,9 @@
 - **The plugin kept the device's connections busy**: after each request the connection stayed open for a few seconds,
   so with polling every 5 s one of the few connections Essentials devices accept was nearly always taken, and other
   clients of the device were often reset (`ECONNRESET`). Each request now closes its connection when done.
+- **The other scene switches turned off only after the device answered**, which on polled devices could take a second
+  or two. Turning on a scene switch now turns the others off in HomeKit right away; if the device call fails they show
+  the active scene again.
 
 ## 1.1.0
 

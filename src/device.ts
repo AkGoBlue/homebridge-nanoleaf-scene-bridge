@@ -67,6 +67,8 @@ export class NanoleafDevice {
   private isOn = false;
   private currentEffect = '';
   private previousEffect?: string;
+  /** The scene being selected from HomeKit right now; the switches show it until the device has answered. */
+  private pendingEffect?: string;
   private token?: string;
   private configTokenRejected = false;
   private scenesKey = '';
@@ -451,11 +453,16 @@ export class NanoleafDevice {
     return this.isOn && this.currentEffect === effect;
   }
 
+  /** What a switch shows: the scene being selected from HomeKit, else the device's active scene. */
+  private isSceneShownActive(effect: string): boolean {
+    return this.pendingEffect !== undefined ? this.pendingEffect === effect : this.isSceneActive(effect);
+  }
+
   private getSceneState(effect: string): boolean {
     if (!this.reachable) {
       throw this.communicationFailure();
     }
-    return this.isSceneActive(effect);
+    return this.isSceneShownActive(effect);
   }
 
   private async setSceneState(effect: string, on: boolean): Promise<void> {
@@ -466,6 +473,10 @@ export class NanoleafDevice {
 
     try {
       if (on) {
+        // Only one scene can be active: turn the other switches off right away instead of after the device
+        // answered (which can take a second or two on polled devices). They go back if the device call fails.
+        this.pendingEffect = effect;
+        this.updateSwitches();
         await client.selectEffect(effect);
         if (!this.isOn) {
           await client.setOn(true);
@@ -480,6 +491,10 @@ export class NanoleafDevice {
       this.log('error', `Could not ${on ? 'activate' : 'deactivate'} scene "${effect}": ${errorMessage(err)}`);
       throw this.communicationFailure();
     } finally {
+      // A later tap on another switch keeps showing its own scene.
+      if (this.pendingEffect === effect) {
+        this.pendingEffect = undefined;
+      }
       // HAP stores the written value after this handler returns, so correct the
       // switches (e.g. with offAction "none") only afterwards.
       setTimeout(() => {
@@ -513,7 +528,7 @@ export class NanoleafDevice {
     }
     const { Service, Characteristic } = this.platform;
     for (const [effect, accessory] of this.scenes) {
-      const active = this.isSceneActive(effect);
+      const active = this.isSceneShownActive(effect);
       if (this.lastSwitchState.get(effect) !== active) {
         this.lastSwitchState.set(effect, active);
         accessory.getService(Service.Switch)?.updateCharacteristic(Characteristic.On, active);
