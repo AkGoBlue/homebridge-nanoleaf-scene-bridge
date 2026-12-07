@@ -107,6 +107,9 @@ time and an idle one can get other clients, such as the Nanoleaf app, disconnect
   reflects it. Add the device by IP address instead.
 - **Pairing does not complete.** Pairing mode lasts about 30 seconds; the plugin retries every 5 seconds while it waits.
   Make sure Homebridge can reach the device on port 16021 (same network / VLAN routing).
+- **"Cannot reach … to pair".** The device gave no answer at that address, so it cannot be paired yet. Check the IP
+  address or hostname in the plugin settings and that Homebridge can reach the device on port 16021. Pairing starts
+  as soon as the device answers; the log then shows *Not paired yet*.
 - **"The auth token was rejected".** The device was reset or the token was revoked. Pair it again.
 - **Command line helper.** `npx nanoleaf-scene-bridge pair <host>` requests a token,
   `npx nanoleaf-scene-bridge info <host> <token>` lists the scenes the device reports.
