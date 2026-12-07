@@ -42,6 +42,18 @@
               "title": "Auth token (optional)",
               "type": "string",
               "description": "Leave empty to pair automatically by holding the power button for 5-7 seconds."
+            },
+            "pollInterval": {
+              "title": "Full check interval (seconds)",
+              "type": "integer",
+              "minimum": 5,
+              "description": "Leave empty to use the setting under Advanced."
+            },
+            "statePollInterval": {
+              "title": "State check interval (seconds)",
+              "type": "integer",
+              "minimum": 2,
+              "description": "Leave empty to use the setting under Advanced."
             }
           }
         },
@@ -95,11 +107,18 @@
         "description": "Normally set with the scene list above."
       },
       "pollInterval": {
-        "title": "Poll interval (seconds)",
+        "title": "Full check interval (seconds)",
         "type": "integer",
         "default": 15,
         "minimum": 5,
-        "description": "Changes are normally pushed instantly by the device; polling is only a fallback and picks up new scenes."
+        "description": "How often the scene list and device details are read. Devices that push changes (panels, Shapes, Blocks) only need this as a fallback. Devices that don't (string, permanent outdoor and holiday lights) are polled for their active scene too, at this interval or the state check interval below."
+      },
+      "statePollInterval": {
+        "title": "State check interval (seconds)",
+        "type": "integer",
+        "minimum": 2,
+        "placeholder": "Same as the full check",
+        "description": "For devices that don't push changes: how often to read just power and the active scene between full checks, e.g. 5 with a full check every 60. The full check interval is rounded to a multiple of this (23 with 2 gives 24). Leave empty to make every check a full check."
       }
     }
   },
@@ -119,7 +138,9 @@
           "items": [
             "devices[].host",
             "devices[].port",
-            "devices[].token"
+            "devices[].token",
+            "devices[].pollInterval",
+            "devices[].statePollInterval"
           ],
           "notitle": true
         }
@@ -153,7 +174,8 @@
       "title": "Advanced",
       "expandable": true,
       "items": [
-        "pollInterval"
+        "pollInterval",
+        "statePollInterval"
       ]
     }
   ]

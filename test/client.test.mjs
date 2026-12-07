@@ -5,11 +5,12 @@ import { after, before, test } from 'node:test';
 import client from '../dist/client.js';
 import device from '../dist/device.js';
 
-const { NanoleafClient, NanoleafHttpError, parseEffectsList, parseSelectedEffect, requestToken } = client;
+const { NanoleafClient, NanoleafHttpError, parseEffectsList, parsePower, parseSelectedEffect, requestToken } = client;
 const { toHomeKitName } = device;
 
 const TOKEN = 'testtoken';
 const requests = [];
+const connectionHeaders = [];
 let pairingMode = false;
 /** Answer the effects endpoints like firmware 5.x (wrapped in an object). */
 let wrapped = false;
@@ -27,6 +28,7 @@ before(async () => {
     req.on('data', (chunk) => (body += chunk));
     req.on('end', () => {
       requests.push({ method: req.method, url: req.url, body });
+      connectionHeaders.push(req.headers.connection);
       if (req.url === '/api/v1/new' && req.method === 'POST') {
         if (!pairingMode) {
           res.writeHead(403).end();
@@ -51,6 +53,8 @@ before(async () => {
         setTimeout(() => res.writeHead(200).end(JSON.stringify(wrapped ? { effectsList: list } : list)), 20);
       } else if (path === '/effects/select') {
         setTimeout(() => res.writeHead(200).end(JSON.stringify(wrapped ? { select: 'Ocean' } : 'Ocean')), 20);
+      } else if (path === '/state/on') {
+        res.writeHead(200).end(JSON.stringify(wrapped ? { on: { value: true } } : { value: false }));
       } else if ((path === '/effects' || path === '/state') && req.method === 'PUT') {
         res.writeHead(204).end();
       } else if (path.startsWith('/events')) {
@@ -123,6 +127,37 @@ test('scene list and selection parsing accepts both firmware formats', () => {
   assert.equal(parseSelectedEffect({ select: 'A' }), 'A');
   assert.equal(parseSelectedEffect({ select: 3 }), '');
   assert.equal(parseSelectedEffect(null), '');
+});
+
+test('getPower reads both power formats', async () => {
+  const c = new NanoleafClient('127.0.0.1', port, TOKEN);
+  assert.equal(await c.getPower(), false);
+  wrapped = true;
+  try {
+    assert.equal(await c.getPower(), true);
+  } finally {
+    wrapped = false;
+  }
+  assert.equal(parsePower({ value: true }), true);
+  assert.equal(parsePower({ on: { value: false } }), false);
+  assert.throws(() => parsePower({ on: true }), /Unexpected power state/);
+});
+
+test('every request closes its connection, so no idle connection is left on the device', async () => {
+  const c = new NanoleafClient('127.0.0.1', port, TOKEN);
+  connectionHeaders.length = 0;
+  await c.getInfo();
+  await c.getEffectsList();
+  await c.getSelectedEffect();
+  await c.getPower();
+  await c.selectEffect('Forest');
+  await assert.rejects(new NanoleafClient('127.0.0.1', port, 'wrong').getInfo());
+  pairingMode = false;
+  await assert.rejects(requestToken('127.0.0.1', port));
+  assert.deepEqual(connectionHeaders, Array(7).fill('close'));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const open = await new Promise((resolve, reject) => server.getConnections((err, n) => (err ? reject(err) : resolve(n))));
+  assert.equal(open, 0);
 });
 
 test('an invalid token is reported as HTTP 401', async () => {

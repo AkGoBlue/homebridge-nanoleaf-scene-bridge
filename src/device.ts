@@ -20,6 +20,10 @@ export interface DeviceConfig {
   host: string;
   port?: number;
   token?: string;
+  /** Overrides the global `pollInterval` for this device. */
+  pollInterval?: number;
+  /** Overrides the global `statePollInterval` for this device. */
+  statePollInterval?: number;
 }
 
 /** A device to run: a configured one, or one found by discovery. */
@@ -47,6 +51,7 @@ const DEFAULT_POLL_SECONDS = 15;
 const FAILURE_REMINDER_MS = 60 * 60_000;
 export const DEFAULT_NAME_PREFIX = 'Nanoleaf - ';
 const MIN_POLL_SECONDS = 5;
+const MIN_STATE_POLL_SECONDS = 2;
 
 /**
  * One Nanoleaf device: pairs with it, keeps its power and active scene in sync
@@ -66,13 +71,18 @@ export class NanoleafDevice {
   private configTokenRejected = false;
   private scenesKey = '';
   private streamAbort?: AbortController;
+  /** True while the event stream is open: the device pushes changes, so no state checks are needed. */
+  private streaming = false;
   private wake?: () => void;
 
   /** Scene switch accessories, keyed by effect name. */
   private readonly scenes = new Map<string, PlatformAccessory>();
   private readonly lastSwitchState = new Map<string, boolean>();
   private readonly abort = new AbortController();
-  private readonly pollMs: number;
+  /** Time between checks. */
+  private readonly checkMs: number;
+  /** Every how many checks a full check is due; the others only read power and the active scene. */
+  private readonly checksPerFullCheck: number;
   private port: number;
 
   constructor(
@@ -80,7 +90,13 @@ export class NanoleafDevice {
     private readonly config: DeviceOptions,
   ) {
     this.port = config.port ?? DEFAULT_PORT;
-    this.pollMs = Math.max(MIN_POLL_SECONDS, platform.config.pollInterval ?? DEFAULT_POLL_SECONDS) * 1000;
+    // Without `statePollInterval` every check is a full check, as before it existed.
+    const fullSeconds = Math.max(MIN_POLL_SECONDS,
+      seconds(config.pollInterval) ?? seconds(platform.config.pollInterval) ?? DEFAULT_POLL_SECONDS);
+    const stateSeconds = Math.min(fullSeconds, Math.max(MIN_STATE_POLL_SECONDS,
+      seconds(config.statePollInterval) ?? seconds(platform.config.statePollInterval) ?? fullSeconds));
+    this.checkMs = stateSeconds * 1000;
+    this.checksPerFullCheck = Math.max(1, Math.round(fullSeconds / stateSeconds));
   }
 
   get key(): string {
@@ -124,6 +140,7 @@ export class NanoleafDevice {
   private async run(): Promise<void> {
     let failingSince: number | undefined;
     let lastWarning = 0;
+    let checksUntilFull = 0;
     while (!this.stopped) {
       if (!this.client) {
         this.token ??= await this.obtainToken();
@@ -132,11 +149,19 @@ export class NanoleafDevice {
         }
         this.client = new NanoleafClient(this.host, this.port, this.token);
         this.listen(this.client);
+        checksUntilFull = 0;
       }
 
       try {
         const wasSynced = this.hasSynced;
-        await this.refresh(this.client);
+        // A full check reads the device info and the scene list. In between, a state check reads only
+        // power and the active scene, and is skipped while the event stream pushes changes.
+        if (checksUntilFull <= 0 || !this.reachable) {
+          await this.refresh(this.client);
+          checksUntilFull = this.checksPerFullCheck;
+        } else if (!this.streaming) {
+          await this.refreshState(this.client);
+        }
         if (failingSince !== undefined && wasSynced) {
           this.log('info', 'Reachable again.');
         }
@@ -163,7 +188,8 @@ export class NanoleafDevice {
         failingSince ??= now;
       }
 
-      await this.sleep(this.pollMs);
+      checksUntilFull--;
+      await this.sleep(this.checkMs);
     }
   }
 
@@ -228,15 +254,21 @@ export class NanoleafDevice {
       while (!this.stopped && this.client === client) {
         const signal = AbortSignal.any([this.abort.signal, streamAbort.signal, AbortSignal.timeout(EVENT_STREAM_MAX_MS)]);
         try {
-          await client.streamEvents([EVENT_STATE, EVENT_EFFECTS], (id, events) => this.onEvents(id, events), signal);
+          await client.streamEvents([EVENT_STATE, EVENT_EFFECTS], (id, events) => this.onEvents(id, events), signal,
+            () => (this.streaming = true));
         } catch (err) {
           // Some models (e.g. NL73K1) answer 500 or 404: they have no event stream at all.
           if (err instanceof NanoleafHttpError && (err.status === 500 || err.status === 404)) {
-            this.log('info', `This device does not push changes; they are picked up by polling every ${this.pollMs / 1000} s.`);
+            this.log('info', `This device does not push changes; they are picked up by polling every ${this.checkMs / 1000} s.`);
             return;
           }
           if (!this.stopped && !signal.aborted) {
             this.log('debug', `Event stream error: ${errorMessage(err)}`);
+          }
+        } finally {
+          // A stream of a replaced client (new address) must not clear the flag of the current one.
+          if (this.client === client) {
+            this.streaming = false;
           }
         }
         if (!signal.aborted) {
@@ -283,6 +315,16 @@ export class NanoleafDevice {
         `${this.scenes.size} scenes exposed.`);
       this.platform.onDeviceSynced();
     }
+  }
+
+  /** Between full checks: reads only power and the active scene. */
+  private async refreshState(client: NanoleafClient): Promise<void> {
+    const on = await client.getPower();
+    const effect = await client.getSelectedEffect();
+    this.isOn = on;
+    this.setCurrentEffect(effect);
+    this.setReachable(true);
+    this.updateSwitches();
   }
 
   private setCurrentEffect(effect: string): void {
@@ -522,6 +564,11 @@ export function toHomeKitName(name: string): string {
     .replace(/\s+/g, ' ')
     .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
   return cleaned || 'Nanoleaf Scene';
+}
+
+/** A positive number of seconds, or undefined for anything else (an unset or emptied field). */
+function seconds(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 function normalizedSet(values: string[] | undefined): Set<string> {
