@@ -18,6 +18,9 @@ const { NanoleafSceneBridgePlatform } = platformModule;
 const TOKEN = 'testtoken';
 const PLUGIN = 'homebridge-nanoleaf-scene-bridge';
 let scenes = ['Sky Dive', 'Northern Lights', 'Hawk Time'];
+/** How long selecting a scene takes on the fake device, and whether it fails. */
+let selectDelayMs = 0;
+let selectFails = false;
 const requests = [];
 let server;
 let port;
@@ -45,7 +48,9 @@ before(async () => {
         json({ effectsList: scenes });
       } else if (route === '/effects/select') {
         json({ select: 'Northern Lights' });
-      } else if ((route === '/effects' || route === '/state') && req.method === 'PUT') {
+      } else if (route === '/effects' && req.method === 'PUT') {
+        setTimeout(() => res.writeHead(selectFails ? 500 : 204).end(), selectDelayMs);
+      } else if (route === '/state' && req.method === 'PUT') {
         res.writeHead(204).end();
       } else {
         res.writeHead(404).end();
@@ -240,11 +245,11 @@ test('changing groupSuffix renames the same group accessory instead of replacing
   assert.deepEqual(switchesOf(group).map(nameOf), ['Balcony Lights - Sky Dive', 'Balcony Lights - Northern Lights']);
 });
 
-test('turning on a grouped switch selects its scene on the device', async () => {
+/** Runs a grouped device and keeps it running while `fn` uses its switches. */
+async function withRunningGroup(fn) {
   scenes = ['Sky Dive', 'Northern Lights'];
   const first = await run({ grouping: 'device' });
   const [group] = first.published;
-  // Run again and keep the platform running so the switch handlers can reach the device.
   const handlers = {};
   const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'nanoleaf-grouping-'));
   const api = {
@@ -259,13 +264,52 @@ test('turning on a grouped switch selects its scene on the device', async () => 
   handlers.didFinishLaunching();
   try {
     await waitForSync(platform);
-    requests.length = 0;
-    const skyDive = switchesOf(group).find((service) => service.subtype === 'Sky Dive');
-    await skyDive.getCharacteristic(hap.Characteristic.On).handleSetRequest(true);
+    const byScene = (scene) => switchesOf(group).find((service) => service.subtype === scene);
+    await fn(byScene);
   } finally {
     handlers.shutdown();
+    selectDelayMs = 0;
+    selectFails = false;
     fs.rmSync(storage, { recursive: true, force: true });
   }
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('turning on a grouped switch selects its scene on the device', async () => {
+  await withRunningGroup(async (byScene) => {
+    requests.length = 0;
+    await byScene('Sky Dive').getCharacteristic(hap.Characteristic.On).handleSetRequest(true);
+  });
   const selects = requests.filter((request) => request.method === 'PUT' && request.url.endsWith('/effects'));
   assert.deepEqual(selects.map((request) => JSON.parse(request.body)), [{ select: 'Sky Dive' }]);
+});
+
+test('the other scene switches turn off right away, before the device has answered', async () => {
+  await withRunningGroup(async (byScene) => {
+    assert.equal(isOn(byScene('Northern Lights')), true);
+    selectDelayMs = 400;
+    const set = byScene('Sky Dive').getCharacteristic(hap.Characteristic.On).handleSetRequest(true);
+    await sleep(50);
+    assert.equal(isOn(byScene('Northern Lights')), false, 'the previous scene is off while the device is still busy');
+    assert.equal(isOn(byScene('Sky Dive')), true);
+    await set;
+    await sleep(150);
+    assert.equal(isOn(byScene('Northern Lights')), false);
+    assert.equal(isOn(byScene('Sky Dive')), true);
+  });
+});
+
+test('the switches go back to the active scene when selecting a scene fails', async () => {
+  await withRunningGroup(async (byScene) => {
+    selectDelayMs = 100;
+    selectFails = true;
+    const set = byScene('Sky Dive').getCharacteristic(hap.Characteristic.On).handleSetRequest(true);
+    await sleep(30);
+    assert.equal(isOn(byScene('Northern Lights')), false);
+    await assert.rejects(set);
+    await sleep(150);
+    assert.equal(isOn(byScene('Northern Lights')), true, 'the scene still active on the device is shown again');
+    assert.equal(isOn(byScene('Sky Dive')), false);
+  });
 });
