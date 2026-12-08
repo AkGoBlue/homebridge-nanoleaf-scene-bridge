@@ -5,7 +5,9 @@ import { after, before, test } from 'node:test';
 import client from '../dist/client.js';
 import device from '../dist/device.js';
 
-const { NanoleafClient, NanoleafHttpError, parseEffectsList, parsePower, parseSelectedEffect, requestToken } = client;
+const {
+  NanoleafClient, NanoleafHttpError, isNoAnswer, parseEffectsList, parsePower, parseRequestAll, parseSelectedEffect, requestToken,
+} = client;
 const { toHomeKitName } = device;
 
 const TOKEN = 'testtoken';
@@ -127,6 +129,26 @@ test('scene list and selection parsing accepts both firmware formats', () => {
   assert.equal(parseSelectedEffect({ select: 'A' }), 'A');
   assert.equal(parseSelectedEffect({ select: 3 }), '');
   assert.equal(parseSelectedEffect(null), '');
+});
+
+test('requestAll answers give the scene names', () => {
+  assert.deepEqual(parseRequestAll({
+    animType: 'custom',
+    animations: [{ animName: 'Forest', palette: [] }, { animName: ' ' }, { palette: [] }, 'junk', { animName: 'Sky Dive' }],
+  }), ['Forest', 'Sky Dive']);
+  assert.deepEqual(parseRequestAll({ animType: 'custom', animations: [] }), []);
+  assert.throws(() => parseRequestAll(['Forest']), /Unexpected scene list/);
+  assert.throws(() => parseRequestAll({ animType: 'custom' }), /Unexpected scene list/);
+});
+
+test('isNoAnswer tells a device that gave no answer from one that rejected the request', async () => {
+  const unreachable = await fetch('http://127.0.0.1:9/').catch((err) => err);
+  assert.equal(isNoAnswer(unreachable), true);
+  const timedOut = await fetch('http://192.0.2.1/', { signal: AbortSignal.timeout(1) }).catch((err) => err);
+  assert.equal(isNoAnswer(timedOut), true);
+  assert.equal(isNoAnswer(new NanoleafHttpError('GET / failed with HTTP 404', 404)), false);
+  assert.equal(isNoAnswer(new SyntaxError('Unexpected token')), false);
+  assert.equal(isNoAnswer(new Error('Unexpected scene list from the device')), false);
 });
 
 test('getPower reads both power formats', async () => {

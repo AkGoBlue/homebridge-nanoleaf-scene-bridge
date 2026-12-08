@@ -17,6 +17,11 @@
   at 60 s. Unset, every check is a full check as before. The full check interval is rounded to a multiple of the state
   check interval. Devices with an open event stream skip it.
 - **Per-device polling**: `devices[].pollInterval` and `devices[].statePollInterval` override the global settings.
+- **Scene list method** (`sceneListMethod`, also per device): how to read the scene list of devices that leave it out of
+  their info (string, permanent outdoor and holiday lights). The default, `auto`, uses `effectsList` as before and
+  switches to `requestAll`, the call the Essentials API docs describe, for a device that rejects it; before, such a
+  device's switches stayed unavailable. `effectsList` keeps the previous behavior exactly; `requestAll` uses only the
+  documented call, which leaves out scenes with newer motions such as Checkerboard or Weave.
 
 ### Fixed
 - **The plugin kept the device's connections busy**: after each request the connection stayed open for a few seconds,

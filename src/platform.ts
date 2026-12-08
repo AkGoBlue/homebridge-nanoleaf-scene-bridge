@@ -13,7 +13,7 @@ import type {
 } from 'homebridge';
 
 import { DEFAULT_PORT } from './client';
-import { DeviceConfig, NanoleafDevice, OffAction, SceneContext } from './device';
+import { DeviceConfig, NanoleafDevice, OffAction, SceneContext, SceneListMethod } from './device';
 import { SCENE_CATALOG_FILE, SceneCatalog } from './sceneCatalog';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings';
 import { TokenStore } from './tokenStore';
@@ -32,6 +32,8 @@ export interface SceneBridgeConfig extends PlatformConfig {
    * Unset, every check is a full check every `pollInterval`. Devices can override it.
    */
   statePollInterval?: number;
+  /** How to read the scene list of devices whose info leaves it out, default `auto`. Devices can override it. */
+  sceneListMethod?: SceneListMethod;
 }
 
 /** mDNS answers can be lost (especially through a reflector between networks), so ask again a few times. */

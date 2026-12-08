@@ -4,6 +4,8 @@
  */
 
 export const DEFAULT_PORT = 16021;
+/** `requestAll` returns every scene's full definition, a few KB that slower models take longer to send. */
+const REQUEST_ALL_TIMEOUT_MS = 15_000;
 
 /** Server-sent event ids of the OpenAPI. */
 export const EVENT_STATE = 1;
@@ -92,6 +94,15 @@ export class NanoleafClient {
     return parseEffectsList(JSON.parse(await this.request('GET', '/effects/effectsList')));
   }
 
+  /**
+   * The scene names from `requestAll`, the way the Essentials API docs list scenes (they don't mention
+   * `effectsList`). Heavier: the answer holds every scene's full definition, not only its name.
+   */
+  async getEffectsListByRequestAll(): Promise<string[]> {
+    const body = { write: { command: 'requestAll' } };
+    return parseRequestAll(JSON.parse(await this.request('PUT', '/effects', body, REQUEST_ALL_TIMEOUT_MS)));
+  }
+
   /** Power state only, a lighter check than `getInfo`. */
   async getPower(): Promise<boolean> {
     return parsePower(JSON.parse(await this.request('GET', '/state/on')));
@@ -143,8 +154,8 @@ export class NanoleafClient {
   }
 
   /** Queues the request behind the previous one and resolves with the response body. */
-  private request(method: string, path: string, body?: unknown): Promise<string> {
-    const result = this.queue.then(() => this.send(method, path, body));
+  private request(method: string, path: string, body?: unknown, timeoutMs = this.timeoutMs): Promise<string> {
+    const result = this.queue.then(() => this.send(method, path, body, timeoutMs));
     this.queue = result.catch(() => undefined);
     return result;
   }
@@ -153,7 +164,7 @@ export class NanoleafClient {
    * Each request closes its connection when done. Kept open, the idle connection takes up one of the
    * few connections the newer models accept, and the Nanoleaf app or another client is then reset.
    */
-  private async send(method: string, path: string, body?: unknown): Promise<string> {
+  private async send(method: string, path: string, body: unknown, timeoutMs: number): Promise<string> {
     const headers: Record<string, string> = { Connection: 'close' };
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -162,7 +173,7 @@ export class NanoleafClient {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(this.timeoutMs),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
       throw new NanoleafHttpError(`${method} ${path} failed with HTTP ${res.status}`, res.status);
@@ -180,6 +191,22 @@ export function parseEffectsList(value: unknown): string[] {
     throw new Error(`Unexpected scene list from the device: ${JSON.stringify(value)?.slice(0, 200)}`);
   }
   return list.filter((item): item is string => typeof item === 'string' && item.trim() !== '');
+}
+
+/** `requestAll` answers `{"animations": [{"animName": "Forest", …}, …]}`. */
+export function parseRequestAll(value: unknown): string[] {
+  const animations = isRecord(value) ? value.animations : undefined;
+  if (!Array.isArray(animations)) {
+    throw new Error(`Unexpected scene list from the device: ${JSON.stringify(value)?.slice(0, 200)}`);
+  }
+  return animations
+    .map((animation) => (isRecord(animation) ? animation.animName : undefined))
+    .filter((name): name is string => typeof name === 'string' && name.trim() !== '');
+}
+
+/** True for errors where the device gave no answer at all (unreachable, refused, timed out). */
+export function isNoAnswer(err: unknown): boolean {
+  return err instanceof TypeError || (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError'));
 }
 
 /** Firmware 4.x answers a bare name (`"Forest"`), firmware 5.x wraps it (`{"select": "Forest"}`). */

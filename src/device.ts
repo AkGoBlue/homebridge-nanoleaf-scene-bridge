@@ -9,12 +9,19 @@ import {
   NanoleafHttpError,
   NanoleafInfo,
   requestToken,
+  isNoAnswer,
 } from './client';
 import type { NanoleafSceneBridgePlatform } from './platform';
 import { PLUGIN_NAME } from './settings';
 
 /** What turning off the switch of the active scene does. */
 export type OffAction = 'off' | 'previous' | 'none';
+
+/**
+ * How to read the scene list of devices whose info leaves it out (string, permanent outdoor and holiday lights).
+ * `auto` uses `effectsList` and falls back to `requestAll` if the device rejects it.
+ */
+export type SceneListMethod = 'auto' | 'effectsList' | 'requestAll';
 
 export interface DeviceConfig {
   host: string;
@@ -24,6 +31,8 @@ export interface DeviceConfig {
   pollInterval?: number;
   /** Overrides the global `statePollInterval` for this device. */
   statePollInterval?: number;
+  /** Overrides the global `sceneListMethod` for this device. */
+  sceneListMethod?: SceneListMethod;
 }
 
 /** A device to run: a configured one, or one found by discovery. */
@@ -85,6 +94,9 @@ export class NanoleafDevice {
   private readonly checkMs: number;
   /** Every how many checks a full check is due; the others only read power and the active scene. */
   private readonly checksPerFullCheck: number;
+  private readonly sceneListMethod: SceneListMethod;
+  /** With `auto`: the call that last returned the scene list, tried first next time. */
+  private sceneListCall: 'effectsList' | 'requestAll' = 'effectsList';
   private port: number;
 
   constructor(
@@ -99,6 +111,8 @@ export class NanoleafDevice {
       seconds(config.statePollInterval) ?? seconds(platform.config.statePollInterval) ?? fullSeconds));
     this.checkMs = stateSeconds * 1000;
     this.checksPerFullCheck = Math.max(1, Math.round(fullSeconds / stateSeconds));
+    this.sceneListMethod = validSceneListMethod(config.sceneListMethod) ??
+      validSceneListMethod(platform.config.sceneListMethod) ?? 'auto';
   }
 
   get key(): string {
@@ -365,7 +379,7 @@ export class NanoleafDevice {
       return;
     }
     if (!info.effects) {
-      info.effects = { effectsList: await client.getEffectsList(), select: await client.getSelectedEffect() };
+      info.effects = { effectsList: await this.readSceneList(client), select: await client.getSelectedEffect() };
     }
     this.info = info;
     this.isOn = Boolean(info.state?.on?.value);
@@ -381,6 +395,40 @@ export class NanoleafDevice {
         `${this.scenes.size} scenes exposed.`);
       this.platform.onDeviceSynced();
     }
+  }
+
+  /**
+   * For devices whose info leaves out the scene list. With `auto`, a call the device rejects (an error status
+   * or an answer in another format) is followed by the other one, and the one that worked is used from then on.
+   */
+  private async readSceneList(client: NanoleafClient): Promise<string[]> {
+    if (this.sceneListMethod !== 'auto') {
+      return this.callSceneList(client, this.sceneListMethod);
+    }
+    const first = this.sceneListCall;
+    try {
+      return await this.callSceneList(client, first);
+    } catch (err) {
+      // Without an answer the device is unreachable, and the other call would only wait for the same timeout.
+      if (this.stopped || isNoAnswer(err)) {
+        throw err;
+      }
+      const second = first === 'effectsList' ? 'requestAll' : 'effectsList';
+      let list: string[];
+      try {
+        list = await this.callSceneList(client, second);
+      } catch (secondErr) {
+        this.log('debug', `Reading the scene list with ${second} failed too: ${errorMessage(secondErr)}`);
+        throw err;
+      }
+      this.sceneListCall = second;
+      this.log('info', `Reading the scene list with ${second}, as ${first} failed: ${errorMessage(err)}`);
+      return list;
+    }
+  }
+
+  private callSceneList(client: NanoleafClient, call: 'effectsList' | 'requestAll'): Promise<string[]> {
+    return call === 'requestAll' ? client.getEffectsListByRequestAll() : client.getEffectsList();
   }
 
   /** Between full checks: reads only power and the active scene. */
@@ -643,6 +691,10 @@ export function toHomeKitName(name: string): string {
     .replace(/\s+/g, ' ')
     .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
   return cleaned || 'Nanoleaf Scene';
+}
+
+function validSceneListMethod(value: unknown): SceneListMethod | undefined {
+  return value === 'auto' || value === 'effectsList' || value === 'requestAll' ? value : undefined;
 }
 
 /** A positive number of seconds, or undefined for anything else (an unset or emptied field). */
