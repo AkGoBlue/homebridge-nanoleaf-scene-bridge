@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Upgrade notes
+- Existing configurations keep working as before: every new setting is off, or keeps the previous behavior, until it
+  is set.
+- One change applies to everyone, with no setting to undo it: each request to a device now closes its connection when
+  done, instead of leaving it open for reuse (see *Fixed*).
+- The *Poll interval* field on the settings page is now called *Full check interval*. The `pollInterval` key and its
+  default are unchanged.
+- Going back to an earlier version: it ignores the new settings, so devices are checked every `pollInterval` again.
+
 ### Added
 - **State checks** (`statePollInterval`): for devices that don't push changes (string, permanent outdoor and holiday
   lights), a lighter check of only power and the active scene between full checks, e.g. every 5 s with `pollInterval`
